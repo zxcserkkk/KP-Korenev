@@ -16,7 +16,9 @@
 *      (отрезок, интервал или полуинтервал);
 *   3) рисовать график функции в консоли;
 *   4) считать значения для набора x, для 10 точек с шагом
-*      и для N случайных точек промежутка.
+*      и для N случайных точек промежутка;
+*   5) решать индивидуальное задание - искать подмножество чисел
+*      с заданной суммой.
 *
 * Функции программы:
 *   func_y      - считает Y(x), возвращает число
@@ -25,6 +27,8 @@
 *   func_tabl   - заполняет таблицу значений на промежутке
 *   func_minmax - ищет минимум и максимум для графика
 *   func_col    - переводит значение функции в номер столбца
+*   func_subset - рекурсивно ищет подмножество с заданной суммой
+*   func_task   - выполняет индивидуальное задание
 */
 
 #define _CRT_SECURE_NO_WARNINGS
@@ -38,9 +42,13 @@
 #define WIDTH 60 /* ширина графика в символах */
 #define EPS 1e-9 /* точность сравнения вещественных чисел */
 #define EXP_MAX 700 /* предел для показателя экспоненты */
+#define M_MAX 20 /* макс число чисел в индивидуальном задании */
 
 /* признак того, что функцию удалось вычислить */
 int g_ok;
+
+/* признак того, что ввод закончился (EOF) */
+int g_eof;
 
 /* прототипы функций */
 double func_y(double x, double b);
@@ -50,6 +58,8 @@ int func_tabl(double (*f)(double x, double b), double xn, double xk,
 	double h, int kind, double b, double* px, double* pres, int* pok);
 int func_minmax(double* pres, int* pok, int n, double* pmin, double* pmax);
 int func_col(double y, double ymin, double ymax);
+int func_subset(int* mas, int n, int pos, int sum, int* mask);
+void func_task();
 
 /*
  * главная функция: вводит данные, вызывает расчётные функции
@@ -76,6 +86,7 @@ int main() {
 
 	/* русские буквы в консоли; числа остаются с точкой */
 	setlocale(LC_CTYPE, ".UTF-8");
+	srand((unsigned)time(NULL)); /* случайные точки при каждом запуске разные */
 	printf(" ****************************************************\n");
 	printf(" *                                                  *\n");
 	printf(" *        Курсовой проект по дисциплине ОПиА        *\n");
@@ -100,12 +111,13 @@ int main() {
 		printf(" 2 - значение V(x) в точке      6 - набор значений x\n");
 		printf(" 3 - таблица Y(x)               7 - 10 значений с шагом\n");
 		printf(" 4 - таблица V(x)               8 - случайные x\n");
-		printf(" 0 - завершение работы\n");
+		printf(" 9 - индивидуальное задание     0 - завершение работы\n");
 		printf("--------------------------------------------\n");
 		printf("Ваш выбор:");
 		if (scanf("%d", &choice) != 1)
 			choice = 0;
 		switch (choice) {
+			/* подзадача 1: пункты 1-5 */
 		case 1:                        /* Y в точке */
 			printf("Введите x: ");
 			x = func_read();
@@ -122,11 +134,6 @@ int main() {
 				printf("x = %.4lf не входит в ОДЗ\n", x);
 			break;
 		case 3:                        /* таблица Y */
-		case 4:                        /* таблица V */
-			if (choice == 3)
-				f = func_y;
-			else
-				f = func_v;
 			printf("Введите начало промежутка: ");
 			xn = func_read();
 			printf("Введите конец промежутка: ");
@@ -154,20 +161,76 @@ int main() {
 			printf("Введите шаг: ");
 			h = func_read();
 			while (h <= 0 || h > xk - xn) {
+				if (g_eof == 1)
+					break;
 				printf("Шаг должен быть больше 0 и не больше %.2lf\n", xk - xn);
 				printf("Введите шаг: ");
 				h = func_read();
 			}
-			n = func_tabl(f, xn, xk, h, kind, b, mas_x, mas_res, mas_ok);
+			if (g_eof == 1) {
+				printf("Ввод завершён\n");
+				break;
+			}
+			n = func_tabl(func_y, xn, xk, h, kind, b, mas_x, mas_res, mas_ok);
 			if (n == 0) {
 				printf("На промежутке нет точек с таким шагом\n");
 			}
 			else {
-				if (choice == 3)
-					printf("Таблица Y(x)\n");
-				else
-					printf("Таблица V(x)\n");
-				printf(" |    x     |    f(x)   | \n");
+				printf("Таблица Y(x)\n");
+				printf(" |    x     |    Y(x)   | \n");
+				for (i = 0; i < n; i++) {
+					if (mas_ok[i] == 1)
+						printf(" | %8.3lf | %11.4lf | \n", mas_x[i], mas_res[i]);
+					else
+						printf(" | %8.3lf | %11s | \n", mas_x[i], "вне ОДЗ");
+				}
+			}
+			break;
+		case 4:                        /* таблица V */
+			printf("Введите начало промежутка: ");
+			xn = func_read();
+			printf("Введите конец промежутка: ");
+			xk = func_read();
+			if (xn > xk) {
+				t = xn;
+				xn = xk;
+				xk = t;
+			}
+			if (xk - xn <= 0) {
+				printf("Промежуток пустой\n");
+				break;
+			}
+			printf("Вид промежутка:\n");
+			printf("1 - отрезок [xn; xk]\n");
+			printf("2 - интервал (xn; xk)\n");
+			printf("3 - полуинтервал [xn; xk)\n");
+			printf("4 - полуинтервал (xn; xk]\n");
+			printf("Ваш выбор: ");
+			kind = (int)func_read();
+			if (kind < 1 || kind > 4) {
+				printf("Нет такого вида промежутка\n");
+				break;
+			}
+			printf("Введите шаг: ");
+			h = func_read();
+			while (h <= 0 || h > xk - xn) {
+				if (g_eof == 1)
+					break;
+				printf("Шаг должен быть больше 0 и не больше %.2lf\n", xk - xn);
+				printf("Введите шаг: ");
+				h = func_read();
+			}
+			if (g_eof == 1) {
+				printf("Ввод завершён\n");
+				break;
+			}
+			n = func_tabl(func_v, xn, xk, h, kind, b, mas_x, mas_res, mas_ok);
+			if (n == 0) {
+				printf("На промежутке нет точек с таким шагом\n");
+			}
+			else {
+				printf("Таблица V(x)\n");
+				printf(" |    x     |    V(x)   | \n");
 				for (i = 0; i < n; i++) {
 					if (mas_ok[i] == 1)
 						printf(" | %8.3lf | %11.4lf | \n", mas_x[i], mas_res[i]);
@@ -196,12 +259,22 @@ int main() {
 				xn = xk;
 				xk = t;
 			}
+			if (xk - xn <= 0) {
+				printf("Промежуток пустой\n");
+				break;
+			}
 			printf("Введите шаг: ");
 			h = func_read();
 			while (h <= 0 || h > xk - xn) {
+				if (g_eof == 1)
+					break;
 				printf("Шаг должен быть больше 0 и не больше %.2lf\n", xk - xn);
 				printf("Введите шаг: ");
 				h = func_read();
+			}
+			if (g_eof == 1) {
+				printf("Ввод завершён\n");
+				break;
 			}
 			fs[0] = func_y;
 			fs[1] = func_v;
@@ -245,6 +318,7 @@ int main() {
 				}
 			}
 			break;
+			/* подзадача 2: пункты 6-8 */
 		case 6:                        /* набор значений x */
 			printf("Какую функцию считать? 1 - Y, 2 - V: ");
 			fn = (int)func_read();
@@ -345,6 +419,10 @@ int main() {
 					printf(" | %8.3lf | %11s | \n", mas_x[i], "вне ОДЗ");
 			}
 			break;
+			/* подзадача 3: пункт 9 */
+		case 9:                        /* индивидуальное задание */
+			func_task();
+			break;
 		case 0:                        /* выход */
 			printf("Работа завершена\n");
 			break;
@@ -406,14 +484,32 @@ double func_read() {
 	double v; /* введённое число */
 	int c; /* символ для очистки плохого ввода */
 
-	while (scanf("%lf", &v) != 1) {
-		while ((c = getchar()) != '\n' && c != EOF)
-			;
-		if (c == EOF)
-			return 0;
-		printf("Нужно ввести число, повторите: ");
+	for (;;) {
+		if (scanf("%lf", &v) != 1) {
+			while ((c = getchar()) != '\n' && c != EOF)
+				;
+			if (c == EOF) {
+				g_eof = 1;
+				return 0;
+			}
+			printf("Нужно ввести число, повторите: ");
+			continue;
+		}
+		c = getchar();
+		if (c == ',') {
+			while ((c = getchar()) != '\n' && c != EOF)
+				;
+			if (c == EOF) {
+				g_eof = 1;
+				return 0;
+			}
+			printf("Дробную часть отделяйте точкой, повторите: ");
+			continue;
+		}
+		if (c != '\n' && c != EOF)
+			ungetc(c, stdin);
+		return v;
 	}
-	return v;
 }
 
 /*
@@ -487,4 +583,64 @@ int func_col(double y, double ymin, double ymax) {
 	if (ymax == ymin)
 		return 0;
 	return (int)((y - ymin) / (ymax - ymin) * (WIDTH - 1));
+}
+
+/*
+ * ищет подмножество чисел с заданной суммой (рекурсия)
+ * mas, n - массив чисел и их количество, pos - текущая позиция
+ * sum - остаток суммы, mask - маска выбранных чисел
+ * возвращает 1, если подмножество найдено, 0 - если нет
+ */
+int func_subset(int* mas, int n, int pos, int sum, int* mask) {
+	if (sum == 0)
+		return 1;
+	if (pos == n)
+		return 0;
+	if (func_subset(mas, n, pos + 1, sum - mas[pos], mask) == 1) {
+		mask[pos] = 1;
+		return 1;
+	}
+	return func_subset(mas, n, pos + 1, sum, mask);
+}
+
+/*
+ * индивидуальное задание: вводит числа и сумму,
+ * вызывает поиск подмножества и печатает ответ
+ */
+void func_task() {
+	int mas[M_MAX]; /* введённые числа */
+	int mask[M_MAX]; /* маска выбранных чисел */
+	int n; /* сколько чисел ввели */
+	int sum; /* заданная сумма */
+	int i;
+
+	printf("\nИндивидуальное задание: поиск подмножества с заданной суммой\n");
+	printf("Сколько чисел (1-%d)? ", M_MAX);
+	n = (int)func_read();
+	if (n < 1 || n > M_MAX) {
+		printf("Неверное количество\n");
+		return;
+	}
+	for (i = 0; i < n; i++) {
+		printf("число %d = ", i + 1);
+		mas[i] = (int)func_read();
+		mask[i] = 0;
+	}
+	printf("Заданная сумма: ");
+	sum = (int)func_read();
+	if (sum == 0) {
+		printf("Сумма 0: подходит пустое подмножество\n");
+		return;
+	}
+	if (func_subset(mas, n, 0, sum, mask) == 1) {
+		printf("Найдено подмножество: ");
+		for (i = 0; i < n; i++) {
+			if (mask[i] == 1)
+				printf("%d ", mas[i]);
+		}
+		printf("\n");
+	}
+	else {
+		printf("Подмножества с суммой %d нет\n", sum);
+	}
 }
