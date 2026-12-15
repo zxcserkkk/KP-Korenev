@@ -1,6 +1,6 @@
 /*
  * Автор: Коренев Сергей Дмитриевич бИД-261
- * Основы программирования и алгоритмизации
+ * Основы программирования и алгоритмизация
  * Тема КП: "Разработка программы анализа функций"
  * Вариант 13
  *
@@ -25,8 +25,12 @@
  *  func_v      - считает V(x), признак ОДЗ записывает в g_ok
  *  func_count  - считает число точек таблицы
  *  func_tabl   - заполняет таблицу значений, возвращает число точек
- *  func_minmax - ищет минимум и максимум среди точек в ОДЗ
+ *  func_minmax - ищет минимум и максимум среди точек в ОДЗ,
+ *               возвращает 1, если такие точки есть, и 0, если нет
  *  func_subset - ищет подмножество с заданной суммой
+ *
+ * Ввод и вывод делает main, память выделяет main,
+ * функции только считают.
  */
 
 #define _CRT_SECURE_NO_WARNINGS
@@ -35,6 +39,8 @@
 #include <math.h>
 #include <stdlib.h>
 #include <time.h>
+
+#define EPS 1e-9 /* допуск для сравнения вещественных чисел */
 
 int g_ok;      /* 1 - точка попала в ОДЗ, 0 - нет */
 
@@ -51,7 +57,7 @@ int main() {
 	double ymin, ymax, xmin, xmax;
 	double* px, * pres;
 	int* pok, * pmas, * pmask;
-	int n, i, j, k, col, kind, choice, fn, count, sum;
+	int n, i, j, k, col, kind, choice, fn, sum;
 
 	setlocale(LC_CTYPE, ".UTF-8");
 	srand((unsigned)time(NULL));
@@ -226,8 +232,7 @@ int main() {
 					func_tabl(func_y, b, xn, h, 1, n, px, pres, pok);
 				else
 					func_tabl(func_v, b, xn, h, 1, n, px, pres, pok);
-				count = func_minmax(pres, pok, n, &ymin, &ymax);
-				if (count == 0) {
+				if (func_minmax(pres, pok, n, &ymin, &ymax) == 0) {
 					printf("Нет точек в ОДЗ\n");
 					free(px);
 					free(pres);
@@ -239,8 +244,9 @@ int main() {
 				else
 					printf("\nГрафик V(x)\n");
 				printf("Значения по оси y: от %.3lf до %.3lf\n", ymin, ymax);
-				printf("Ось y направлена вверх: сверху %.3lf, снизу %.3lf\n",
-					ymax, ymin);
+				printf("Ось y направлена вправо: слева %.3lf, справа %.3lf\n",
+					ymin, ymax);
+				printf("Ось x направлена вниз\n");
 				for (i = 0; i < n; i++) {
 					printf("%8.3lf |", px[i]);
 					if (pok[i] == 0) {
@@ -430,13 +436,17 @@ double func_y(double x, double b) {
 /* Считает V(x) по варианту 13. x - аргумент, b не используется
    (нужен, чтобы тип совпадал с func_y для указателя на функцию).
    Если точка не входит в ОДЗ, записывает в g_ok 0 и возвращает 0,
-   иначе в g_ok 1 и возвращает значение функции. */
+   иначе в g_ok 1 и возвращает значение функции.
+   Границы x = 2 и x = -2 сравниваются с допуском EPS: из-за
+   погрешности вычислений точка таблицы может получиться,
+   например, 2.000000000000001. ОДЗ тангенса проверяется по
+   |cos(x)| < EPS, потому что cos(pi/2) в double не равен нулю. */
 double func_v(double x, double b) {
 	g_ok = 1;
-	if (x > 2)
+	if (x > 2 + EPS)
 		return exp(x + 1) + sqrt(x * x * x);
-	if (x >= -2) {
-		if (cos(x) == 0) {
+	if (x >= -2 - EPS) {
+		if (fabs(cos(x)) < EPS) {
 			g_ok = 0;
 			return 0;
 		}
@@ -488,45 +498,44 @@ int func_tabl(double (*f)(double, double), double b, double xn,
 /* Ищет минимум и максимум среди точек, попавших в ОДЗ.
    pres - значения, pok - признаки ОДЗ, n - число точек.
    Найденные минимум и максимум записывает в pmin и pmax.
-   Возвращает число точек в ОДЗ. */
+   Возвращает 1, если в ОДЗ есть хотя бы одна точка, и 0 иначе. */
 int func_minmax(double* pres, int* pok, int n,
 	double* pmin, double* pmax) {
-	int i, k = 0;
+	int i, found = 0;
 
 	for (i = 0; i < n; i++) {
 		if (pok[i] == 0)
 			continue;
-		if (k == 0 || pres[i] < *pmin)
+		if (found == 0 || pres[i] < *pmin)
 			*pmin = pres[i];
-		if (k == 0 || pres[i] > *pmax)
+		if (found == 0 || pres[i] > *pmax)
 			*pmax = pres[i];
-		k++;
+		found = 1;
 	}
-	return k;
+	return found;
 }
 
 /* ---------- поиск подмножества с заданной суммой ---------- */
 
 /* Перебирает все наборы из чисел mas (их n) и ищет набор,
    сумма которого равна sum. mask[i] == 1 - число mas[i] взято.
-   Маска уже обнулена заранее (calloc в main).
    Пустой набор не рассматривается. Если набор найден, он остаётся
    в mask и функция возвращает 1, иначе возвращает 0. */
 int func_subset(int* mas, int n, int sum, int* mask) {
-	int i, s, k;
+	int i, s;
 
+	for (i = 0; i < n; i++)
+		mask[i] = 0;
 	if (n <= 0)
 		return 0;
+	mask[0] = 1; /* пустой набор пропускаем */
 
 	do {
 		s = 0;
-		k = 0;
 		for (i = 0; i < n; i++)
-			if (mask[i] == 1) {
+			if (mask[i] == 1)
 				s = s + mas[i];
-				k++;
-			}
-		if (k > 0 && s == sum)
+		if (s == sum)
 			return 1;
 		for (i = 0; i < n && mask[i] == 1; i++)
 			mask[i] = 0; /* перенос в следующий разряд */
